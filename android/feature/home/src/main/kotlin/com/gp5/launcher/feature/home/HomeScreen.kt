@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -105,14 +106,24 @@ import kotlin.math.roundToInt
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     vehicle: VehicleStateRepository,
-    settings: SettingsRepository,
+    private val store: SettingsRepository,
     headlights: HeadlightRepository,
     weather: WeatherRepository,
     navigation: NavigationRepository,
     gps: GpsSpeed,
     trips: TripRecorder,
+    media: MediaRepository,
+    val sound: com.gp5.launcher.media.SoundBands,
 ) : ViewModel() {
-    val settings = settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
+    val settings = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
+    val media = media.state
+    /** Long press on the equalizer: the next style. */
+    fun nextStyle(): com.gp5.launcher.core.model.VisualizerStyle {
+        val all = com.gp5.launcher.core.model.VisualizerStyle.entries
+        val next = all[(settings.value.visualizer.ordinal + 1) % all.size]
+        viewModelScope.launch { store.setVisualizer(next) }
+        return next
+    }
     val lights = headlights.state
     val state = vehicle.state
     val weather = weather.weather
@@ -122,8 +133,9 @@ class HomeViewModel @Inject constructor(
 }
 
 /**
- * Home: speed and the drive on the left, the car side-on (parked) or from behind on the road
- * (driving) filling the right, and the turn card while navigating, else the weather.
+ * Home: the speedometer, compass and equalizer on the left; the car side-on (parked) or from behind on
+ * the road (driving) on the right with the trip and the Home / Work routes under it; the turn card
+ * while navigating, else the weather, top right.
  */
 @Composable
 fun HomeScreen(vm: HomeViewModel = hiltViewModel()) {
@@ -135,20 +147,22 @@ fun HomeScreen(vm: HomeViewModel = hiltViewModel()) {
     val place by vm.place.collectAsStateWithLifecycle()
     val trip by vm.trip.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
-        // the car fills the right two thirds; its left edge melts into the background
-        Box(Modifier.fillMaxHeight().fillMaxWidth(0.62f).align(Alignment.BottomEnd).padding(top = 96.dp).clipToBounds()) {
+        // the car fills the right; its left edge melts into the background
+        Box(Modifier.fillMaxHeight().fillMaxWidth(0.60f).align(Alignment.BottomEnd).padding(top = 92.dp, bottom = TripStripHeight).clipToBounds()) {
             Car3d(
                 CarScene(speedKmh = car.speedKmh, lightsOn = lights.on, ambient = !settings.calmMotion, connected = car.hasSpeed, day = Gp5Palette.isDay),
-                settings.carRenderer, Modifier.fillMaxSize(),
+                Modifier.fillMaxSize(),
             )
             val bg = Gp5Palette.Bg
             Canvas(Modifier.fillMaxSize()) {
                 // melt the left and top edges into the page
                 drawRect(Brush.horizontalGradient(listOf(bg, bg.copy(alpha = 0f)), endX = 120.dp.toPx()))
                 drawRect(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0f)), endY = 56.dp.toPx()))
+                drawRect(Brush.verticalGradient(listOf(bg.copy(alpha = 0f), bg), startY = size.height - 28.dp.toPx()))
             }
         }
-        SpeedColumn(car, place?.bearing, trip, weather, lights.on, settings, Modifier.fillMaxHeight().width(410.dp).padding(start = 8.dp, top = 6.dp))
+        TripStrip(car, trip, settings, Modifier.align(Alignment.BottomEnd).fillMaxWidth().height(TripStripHeight).padding(start = 470.dp, end = 8.dp, bottom = 6.dp))
+        SpeedColumn(car, place?.bearing, lights.on, vm, settings, Modifier.fillMaxHeight().width(440.dp).padding(start = 8.dp, top = 4.dp, bottom = 6.dp))
         Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 4.dp).width(330.dp)) {
             AnimatedContent(
                 targetState = step != null,
@@ -167,46 +181,84 @@ fun HomeScreen(vm: HomeViewModel = hiltViewModel()) {
 // ------------------------------------------------------------------------------------- left column
 
 @Composable
-private fun SpeedColumn(car: VehicleState, heading: Float?, trip: com.gp5.launcher.trips.LiveTrip?, weather: Weather?, lightsOn: Boolean, settings: LauncherSettings, modifier: Modifier) {
+private fun SpeedColumn(car: VehicleState, heading: Float?, lightsOn: Boolean, vm: HomeViewModel, settings: LauncherSettings, modifier: Modifier) {
     val look = LocalGp5Look.current
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SpeedGauge(car.speedKmh, car.hasSpeed, if (car.speedSource == SpeedSource.Gps) "km/h · GPS" else "km/h", size = 236.dp)
-            Spacer(Modifier.width(14.dp))
+            SpeedGauge(car.speedKmh, car.hasSpeed, if (car.speedSource == SpeedSource.Gps) "km/h · GPS" else "km/h", size = 290.dp)
+            Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CompassDial(heading, size = 150.dp)
-                if (car.connected) ModePill(car.mode, Modifier.padding(top = 12.dp))
+                CompassDial(heading, size = 136.dp)
+                if (car.connected) ModePill(car.mode, Modifier.padding(top = 10.dp))
             }
         }
         // engine power from rpm, with OBD
         if (car.connected) {
             val lit by animateFloatAsState((car.rpm / 6000f).coerceIn(0f, 1f), tween(Gp5Motion.Base), label = "power")
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val n = 24
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val n = 26
                 for (i in 0 until n) {
                     val on = i < (lit * n).roundToInt()
                     Box(Modifier.size(width = 12.dp, height = 8.dp).clip(RoundedCornerShape(2.dp)).background(if (on) look.accent else Gp5Palette.Surface2))
                 }
             }
         }
-        Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(Gp5Palette.Line))
-        Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-            Stat("%.1f km".format(Locale.UK, trip?.distanceKm ?: 0.0), "Trip")
-            Stat(trip?.let { elapsed(System.currentTimeMillis() - it.startMs) } ?: "0:00", "Drive", divider = true)
-            car.economyKmL?.let { Stat("%.1f".format(Locale.UK, look.economy.of(it)), look.economy.label, divider = true) }
-            val temp = weather?.tempC ?: car.ambientC
-            if (temp != null) Stat("${temp.roundToInt()}°", weather?.place ?: "Outside", divider = true)
-        }
-        Places(settings)
-        Spacer(Modifier.weight(1f))
-        Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (lightsOn) {
-                Icon(painterResource(DesignR.drawable.ic_bulb), null, tint = Gp5Palette.Ev, modifier = Modifier.size(18.dp))
-                Text("Headlights on", style = Gp5Type.Label.copy(color = Gp5Palette.Ev), modifier = Modifier.padding(start = 6.dp, end = 14.dp))
+        EqualizerPanel(vm, settings, Modifier.padding(top = 8.dp).fillMaxWidth().weight(1f))
+        if (lightsOn || (car.connected && (car.socPercent != null || car.fuelPercent != null))) {
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (lightsOn) {
+                    Icon(painterResource(DesignR.drawable.ic_bulb), null, tint = Gp5Palette.Ev, modifier = Modifier.size(18.dp))
+                    Text("Headlights on", style = Gp5Type.Label.copy(color = Gp5Palette.Ev), modifier = Modifier.padding(start = 6.dp, end = 14.dp))
+                }
+                car.socPercent?.takeIf { car.connected }?.let { Text("Battery ${it.roundToInt()}%", style = Gp5Type.Label) }
+                car.fuelPercent?.takeIf { car.connected }?.let { Text("  ·  Fuel ${it.roundToInt()}%", style = Gp5Type.Label) }
             }
-            car.socPercent?.takeIf { car.connected }?.let { Text("Battery ${it.roundToInt()}%", style = Gp5Type.Label) }
-            car.fuelPercent?.takeIf { car.connected }?.let { Text("  ·  Fuel ${it.roundToInt()}%", style = Gp5Type.Label) }
         }
+    }
+}
+
+/** The equalizer, large, under the speedometer. Long press to change the style. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun EqualizerPanel(vm: HomeViewModel, settings: LauncherSettings, modifier: Modifier) {
+    val media by vm.media.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val playing = media.active && media.playing
+    val style = settings.visualizer
+    val live = settings.visualizerLive && style != com.gp5.launcher.core.model.VisualizerStyle.Off && playing
+    androidx.compose.runtime.DisposableEffect(live) {
+        if (live) vm.sound.acquire()
+        onDispose { if (live) vm.sound.release() }
+    }
+    Box(
+        modifier
+            .combinedClickable(
+                indication = null,
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                onLongClick = { Toast.makeText(context, "Equalizer: ${vm.nextStyle().label}", Toast.LENGTH_SHORT).show() },
+            ) {}
+            .padding(vertical = 10.dp),
+    ) {
+        Equalizer(style, playing, LocalGp5Look.current.accent, read = { if (live) vm.sound.read(it) else false }, modifier = Modifier.fillMaxSize(), bands = 32)
+    }
+}
+
+private val TripStripHeight = 78.dp
+
+/** Under the car: the live trip and the one-tap Home / Work routes. */
+@Composable
+private fun TripStrip(car: VehicleState, trip: com.gp5.launcher.trips.LiveTrip?, settings: LauncherSettings, modifier: Modifier) {
+    val look = LocalGp5Look.current
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Stat("%.1f km".format(Locale.UK, trip?.distanceKm ?: 0.0), "Trip")
+        Stat(trip?.let { elapsed(System.currentTimeMillis() - it.startMs) } ?: "0:00 h", "Drive", divider = true)
+        trip?.takeIf { it.distanceKm > 0.2 && System.currentTimeMillis() - it.startMs > 60_000 }?.let {
+            val h = (System.currentTimeMillis() - it.startMs) / 3_600_000.0
+            Stat("${(it.distanceKm / h).roundToInt()}", "Avg km/h", divider = true)
+        }
+        car.economyKmL?.let { Stat("%.1f".format(Locale.UK, look.economy.of(it)), look.economy.label, divider = true) }
+        Spacer(Modifier.weight(1f))
+        Places(settings)
     }
 }
 
@@ -296,12 +348,12 @@ private fun Places(settings: LauncherSettings) {
         settings.workPlace.takeIf { it.isNotBlank() }?.let { Triple("Work", it, DesignR.drawable.ic_briefcase) },
     )
     if (places.isEmpty()) return
-    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         places.forEach { (label, place, icon) ->
             val source = remember { MutableInteractionSource() }
             val scale = pressScale(source)
             Row(
-                Modifier.weight(1f).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(12.dp))
+                Modifier.widthIn(max = 150.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(12.dp))
                     .background(Gp5Palette.Surface1.copy(alpha = 0.92f)).border(1.dp, Gp5Palette.Line, RoundedCornerShape(12.dp))
                     .clickable(source, null) {
                         if (!Navigator.navigate(context, place, settings.navApp)) Toast.makeText(context, "No maps app can start a route", Toast.LENGTH_SHORT).show()
@@ -324,18 +376,8 @@ private fun Places(settings: LauncherSettings) {
 class NowPlayingViewModel @Inject constructor(
     private val media: MediaRepository,
     private val apps: AppsRepository,
-    private val store: com.gp5.launcher.core.data.SettingsRepository,
-    val sound: com.gp5.launcher.media.SoundBands,
 ) : ViewModel() {
     val state = media.state
-    val settings = store.settings.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.gp5.launcher.core.model.LauncherSettings())
-    /** Long press on now playing: the next equalizer style. */
-    fun nextStyle(): com.gp5.launcher.core.model.VisualizerStyle {
-        val all = com.gp5.launcher.core.model.VisualizerStyle.entries
-        val next = all[(settings.value.visualizer.ordinal + 1) % all.size]
-        viewModelScope.launch { store.setVisualizer(next) }
-        return next
-    }
     val art = media.art
     fun playPause() = media.playPause()
     fun next() = media.next()
@@ -346,36 +388,17 @@ class NowPlayingViewModel @Inject constructor(
     fun open(pkg: String) = apps.launch(pkg, null)
 }
 
-/**
- * The dock's now-playing part: art, track, controls and a thin progress line, over the equalizer
- * (long press the track to change its style).
- */
+/** The dock's now-playing part: art, track, controls and a thin progress line. */
 @Composable
 fun RowScope.NowPlayingBar(vm: NowPlayingViewModel = hiltViewModel()) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
     val media by vm.state.collectAsStateWithLifecycle()
-    val playing = media.active && media.playing
-    val live = settings.visualizerLive && settings.visualizer != com.gp5.launcher.core.model.VisualizerStyle.Off && playing
-    androidx.compose.runtime.DisposableEffect(live) {
-        if (live) vm.sound.acquire()
-        onDispose { if (live) vm.sound.release() }
-    }
-    Box(Modifier.weight(1f).fillMaxHeight()) {
-        Equalizer(
-            settings.visualizer, playing, LocalGp5Look.current.accent.copy(alpha = if (Gp5Palette.isDay) 0.42f else 0.38f),
-            read = { if (live) vm.sound.read(it) else false },
-            modifier = Modifier.fillMaxSize().padding(top = 10.dp),
-        )
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) { NowPlayingContent(vm, media) }
-    }
+    NowPlayingContent(vm, media)
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun RowScope.NowPlayingContent(vm: NowPlayingViewModel, media: MediaState) {
     val art by vm.art.collectAsStateWithLifecycle()
     val look = LocalGp5Look.current
-    val context = LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
     var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(media.playing, media.positionAt) {
@@ -395,11 +418,7 @@ private fun RowScope.NowPlayingContent(vm: NowPlayingViewModel, media: MediaStat
             else -> Icon(painterResource(DesignR.drawable.ic_music), null, tint = Gp5Palette.Text2, modifier = Modifier.size(22.dp))
         }
     }
-    Column(
-        Modifier.weight(1f).padding(horizontal = 12.dp).combinedClickable(
-            onLongClick = { Toast.makeText(context, "Equalizer: ${vm.nextStyle().label}", Toast.LENGTH_SHORT).show() },
-        ) { if (media.active) vm.open(media.packageName) else if (!media.hasAccess) vm.allow() },
-    ) {
+    Column(Modifier.weight(1f).padding(horizontal = 12.dp).clickable { if (media.active) vm.open(media.packageName) else if (!media.hasAccess) vm.allow() }) {
         Text(
             if (media.active) "Now playing · ${media.source}" else "Now playing",
             style = Gp5Type.Caption.copy(fontSize = 11.sp, color = look.accent), maxLines = 1, overflow = TextOverflow.Ellipsis,

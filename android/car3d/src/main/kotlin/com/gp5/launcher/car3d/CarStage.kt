@@ -33,7 +33,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.gp5.launcher.core.model.CarRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -47,9 +46,9 @@ import kotlin.math.roundToInt
  * the frame budget) the Blender-rendered turntable, which looks the same from any of its 72 angles.
  */
 @Composable
-fun CarStage(scene: CarScene, renderer: CarRenderer, modifier: Modifier = Modifier) {
+fun CarStage(scene: CarScene, modifier: Modifier = Modifier) {
     val chase = steadyChase(scene)
-    CarStageView(scene.copy(chase = chase), renderer, modifier)
+    CarStageView(scene.copy(chase = chase), modifier)
 }
 
 /**
@@ -75,15 +74,11 @@ private fun steadyChase(scene: CarScene): Boolean {
 }
 
 @Composable
-private fun CarStageView(scene: CarScene, renderer: CarRenderer, modifier: Modifier) {
+private fun CarStageView(scene: CarScene, modifier: Modifier) {
     val context = LocalContext.current
     val gles3 = remember { supportsLive3d(context) }
     var failed by remember { mutableStateOf(LiveHealth.failed) }
-    val live = when (renderer) {
-        CarRenderer.Turntable -> false
-        CarRenderer.Live -> gles3
-        CarRenderer.Auto -> gles3 && failed == null
-    }
+    val live = gles3 && failed == null
     LaunchedEffect(live, failed) {
         LiveHealth.active.value =
             if (live) "Live 3D (OpenGL ES 3)" else if (!gles3) "Turntable (this unit has OpenGL ES 2 only)" else failed?.let { "Turntable ($it)" } ?: "Turntable"

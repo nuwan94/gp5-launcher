@@ -20,15 +20,14 @@ Filament 1.77 (gltfio, filament-utils) for the 3D car. Planned: Room (trips, M5)
 :core:model          VehicleState, DriveMode, MediaState, LauncherSettings
 :core:data           SettingsRepository (DataStore "gp5.settings"), AppsRepository, WeatherRepository (Open-Meteo), SunClock
 :obd                 VehicleStateRepository: ELM327 Wi-Fi adapter (TCP, bound to the adapter's Wi-Fi network)
-:media               Now playing from any app's MediaSession, turn-by-turn from maps notifications, GP5 Link (phone over Bluetooth)
-:car3d               Home car stage: live Filament 3D (OpenGL ES 3) or Blender turntable (OpenGL ES 2)
+:media               Now playing from any app's MediaSession, turn-by-turn from maps notifications, equalizer sound bands
+:car3d               Home car stage: live Filament 3D (OpenGL ES 3), Blender turntable as the fallback
 :feature:home        speed, compass, power bar, trip stats, side / chase car, turn or weather card, dock now playing
-:feature:settings    Display > Look: accent, rail side, gold trim, calm motion (live on every screen)
+:feature:settings    Display: theme, accent, gold trim, calm motion (live on every screen)
 :feature:vehicle     live gauges, i-DCD power flow, sensor tiles, read / clear trouble codes
 :trips               TripRecorder (1 Hz from OBD), Room database (trips, samples, fill-ups), CSV export
 :feature:trips       Trips / Totals / Fuel log: speed and drive-mode chart, bar charts, add fill-up
 :feature:apps        drawer: installed apps, search, categories, 6 x 3 pages, dock / hide / app info
-:companion           GP5 Link phone app (com.gp5.link): sends the phone's Maps / Waze turns and the weather to the car
 ```
 
 ## Build
@@ -54,25 +53,18 @@ Vehicle › Diagnostics reads stored (mode 03) and pending (mode 07) trouble cod
 Without the car: run a fake adapter on the PC and set the address to `10.0.2.2:35000` in the emulator.
 
 ## Layout
-Every screen has the top bar (date, clock, weather, OBD / GPS / phone status, search, theme button: Auto, Day, Night) and the dock (now playing with controls, then Navigation, Music, Phone, Vehicle, Trips, Settings, Apps). Home shows the speed with a compass (direction of travel from GPS), a power bar (rpm with OBD, else speed), the live trip's distance and time, economy and the outside temperature; the car side-on when parked and from behind on the road when driving; and the next turn while navigating, otherwise the weather and the Home / Work routes.
+Every screen has the top bar (date, clock, weather, OBD / GPS status, search, theme button: Auto, Day, Night) and the dock (now playing with controls, then Home, Vehicle, Trips, Settings, Apps). Home shows a large speedometer (the arc and the number turn amber from 70 km/h and red from 100) with a compass (direction of travel from GPS) and the equalizer under them; the car side-on when parked and from behind on the road when driving, with the live trip (distance, time, average speed, economy) and the Home / Work routes under it; and the next turn while navigating, otherwise the weather.
 
 ## Weather
-The current weather, today's high, low and rain chance, and the next five hours, from Open-Meteo (free, no key; data CC BY 4.0) for the car's GPS position. It refreshes every 20 minutes. The head unit needs the internet for it (a phone hotspot), or GP5 Link: the phone fetches it over its own data.
-
-## GP5 Link (phone app)
-Install `companion-debug.apk` on the phone, allow notification access and Bluetooth, and pick the car from the paired devices. The phone then connects to the launcher over Bluetooth (RFCOMM, the pairing the car already has) whenever it is in range and sends:
-- the next turn from Google Maps or Waze running on the phone (distance, instruction, arrival, arrow), shown as the turn card on Home;
-- the weather for the car's position when the head unit cannot fetch it.
-
-Without the phone app, a maps app running on the head unit itself fills the turn card the same way. Bluetooth audio (AVRCP) carries no navigation data, so the phone app is needed for the phone's directions.
+The current weather, today's high, low and rain chance, and the next five hours, from Open-Meteo (free, no key; data CC BY 4.0) for the car's GPS position. It refreshes every 20 minutes. The head unit needs the internet for it (Wi-Fi or a phone hotspot).
 
 ## Now playing
-Home shows the track, art, progress and controls of whatever is playing: music apps (Spotify, YouTube Music, radio) and the phone over Bluetooth through the head unit's Bluetooth music app. The launcher reads media sessions (including Bluetooth AVRCP sessions and cover art), the common `metachanged` music broadcasts, and, as a last resort, a Bluetooth app's notification; without a session the buttons send media keys, which reach the phone. Settings › Now playing lists what the launcher can see. Android only shares other apps' media sessions with apps that have notification access: tap **Allow** on the Home music card and switch on *GP5 Launcher now playing*.
+Home shows the track, art, progress and controls of whatever is playing: music apps (Spotify, YouTube Music, radio) and the phone over Bluetooth through the head unit's Bluetooth music app. The launcher reads media sessions (including Bluetooth AVRCP sessions and cover art), the common `metachanged` music broadcasts, and, as a last resort, a Bluetooth app's notification; without a session the buttons send media keys, which reach the phone. Settings › Music lists what the launcher can see. Android only shares other apps' media sessions with apps that have notification access: tap **Allow** on the Home music card and switch on *GP5 Launcher now playing*.
 
-**Equalizer:** bars, a wave, mirrored bars or a grid of dots move behind now playing in the dock (Settings › Display › Equalizer, or long press the song to change style). With **Follow the music** on, it reads the sound playing (Android's Visualizer on the output mix; it needs the microphone permission, nothing is recorded). Off, or for apps and Bluetooth audio that hide their sound, it moves to a beat while music plays.
+**Equalizer:** bars, a wave, mirrored bars or a grid of dots under the speedometer on Home (Settings › Music › Equalizer, or long press it to change style). With **Follow the music** on, it reads the sound playing (Android's Visualizer on the output mix; it needs the microphone permission, nothing is recorded). Off, or for apps and Bluetooth audio that hide their sound, it moves to a beat while music plays.
 
 ## 3D car
-Home picks the renderer by GPU (Settings › Car › 3D view: Auto / Live 3D / Turntable):
+Home picks the renderer by GPU:
 - **Live 3D** (OpenGL ES 3): Filament, studio IBL from `studio.hdr`, 30 fps cap, side-on when parked, chase view from behind on a scrolling road when driving, wheels spin with speed, lamps fade on. Falls back to the turntable if it fails or drops under ~14 fps for 3 s.
 - **Turntable** (OpenGL ES 2 units such as Mali-400 / PowerVR SGX): 72 Cycles-rendered angles, lamps off and on, cross-faded, with the same road drawn in the frame's perspective.
 

@@ -68,13 +68,21 @@ fun rememberNow(): Date {
     return now
 }
 
+/** Top-level destinations. */
+enum class Destination(val label: String, @androidx.annotation.DrawableRes val icon: Int) {
+    Home("Home", R.drawable.ic_rail_home),
+    Vehicle("Vehicle", R.drawable.ic_rail_vehicle),
+    Trips("Trips", R.drawable.ic_rail_trips),
+    Apps("Apps", R.drawable.ic_rail_apps),
+    Settings("Settings", R.drawable.ic_rail_settings),
+}
+
 /**
- * 44 dp top bar: Home and the date on the left, a large clock in the middle, status and quick
- * actions on the right (weather, OBD / GPS / phone link, search, theme).
+ * The top bar: the date on the left, a large clock in the middle, status and quick actions on the
+ * right (weather, OBD / GPS, search, theme).
  */
 @Composable
 fun TopBar(
-    onHome: () -> Unit,
     onSearch: () -> Unit,
     onTheme: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,13 +91,7 @@ fun TopBar(
 ) {
     val now = rememberNow()
     Box(modifier.fillMaxWidth().height(TopBarHeight).padding(horizontal = 18.dp)) {
-        Row(
-            Modifier.align(Alignment.CenterStart).height(TopBarHeight).clip(RoundedCornerShape(12.dp)).clickable(onClick = onHome).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(R.drawable.ic_home), "Home", tint = Gp5Palette.Text2, modifier = Modifier.size(26.dp))
-            Text(LongDateFmt.format(now), style = Gp5Type.Label, fontSize = 17.sp, modifier = Modifier.padding(start = 12.dp))
-        }
+        Text(LongDateFmt.format(now), style = Gp5Type.Label, fontSize = 17.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
         Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.Bottom) {
             Text(ClockFmt.format(now), style = Gp5Type.Title.copy(fontFamily = Gp5Num, fontSize = 36.sp), color = Gp5Palette.Text)
             Text(" " + AmPmFmt.format(now).uppercase(), style = Gp5Type.Caption.copy(fontSize = 14.sp), modifier = Modifier.padding(bottom = 6.dp))
@@ -283,9 +285,23 @@ fun CompassDial(heading: Float?, modifier: Modifier = Modifier, size: Dp = 150.d
     }
 }
 
+/** Speed zones on the gauge: amber from [SPEED_AMBER] km/h, red from [SPEED_RED] (Sri Lanka: 70 on main roads, 100 on expressways). */
+const val SPEED_AMBER = 70f
+const val SPEED_RED = 100f
+val SpeedRed = Color(0xFFE5484D)
+
+/** The gauge colour for a speed: the accent, amber over [SPEED_AMBER], red over [SPEED_RED]. */
+@Composable
+fun speedColor(kmh: Float): Color = when {
+    kmh >= SPEED_RED -> SpeedRed
+    kmh >= SPEED_AMBER -> Gp5Palette.Warn
+    else -> LocalGp5Look.current.accent
+}
+
 /**
- * The speedometer: a 240° gauge from 0 to [max] km/h, ticks every 10 and numbers every 20, the arc
- * filled in the accent up to the speed, and the speed large in the middle with [unit] under it.
+ * The speedometer: a 240° gauge from 0 to [max] km/h, ticks every 10 and numbers every 40. The arc fills
+ * in the accent, then amber and red through the speed zones (marked faintly on the track), and the speed
+ * is shown large in the middle in the colour of its zone, with [unit] under it.
  */
 @Composable
 fun SpeedGauge(speedKmh: Float, hasSpeed: Boolean, unit: String, modifier: Modifier = Modifier, size: Dp = 230.dp, max: Float = 160f) {
@@ -293,6 +309,9 @@ fun SpeedGauge(speedKmh: Float, hasSpeed: Boolean, unit: String, modifier: Modif
     val text = rememberTextMeasurer()
     val shown by animateFloatAsState(if (hasSpeed) speedKmh.coerceIn(0f, max) else 0f, tween(Gp5Motion.Base), label = "gauge")
     val ink = Gp5Palette.Text; val dim = Gp5Palette.Text3; val track = Gp5Palette.Surface2; val accent = look.accent
+    val amber = Gp5Palette.Warn; val red = SpeedRed
+    val zone by androidx.compose.animation.animateColorAsState(if (hasSpeed) speedColor(speedKmh) else ink, tween(Gp5Motion.Base), label = "zone")
+    fun tickColor(v: Float) = if (v >= SPEED_RED) red else if (v >= SPEED_AMBER) amber else accent
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = this.size.minDimension / 2
@@ -301,14 +320,24 @@ fun SpeedGauge(speedKmh: Float, hasSpeed: Boolean, unit: String, modifier: Modif
             val w = r * 0.07f
             val arcR = r * 0.86f
             val tl = Offset(c.x - arcR, c.y - arcR); val sz = Size(arcR * 2, arcR * 2)
+            fun deg(v: Float) = 150f + 240f * v / max
             drawArc(track, 150f, 240f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
-            if (shown > 0.5f) drawArc(accent, 150f, 240f * shown / max, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
+            // the zones, faint on the track
+            val zr = arcR + w * 0.95f; val ztl = Offset(c.x - zr, c.y - zr); val zsz = Size(zr * 2, zr * 2)
+            drawArc(amber.copy(alpha = 0.55f), deg(SPEED_AMBER), deg(SPEED_RED) - deg(SPEED_AMBER), false, ztl, zsz, style = Stroke(w * 0.28f))
+            drawArc(red.copy(alpha = 0.6f), deg(SPEED_RED), deg(max) - deg(SPEED_RED), false, ztl, zsz, style = Stroke(w * 0.28f))
+            // the fill, zone by zone
+            if (shown > 0.5f) {
+                drawArc(accent, 150f, deg(minOf(shown, SPEED_AMBER)) - 150f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
+                if (shown > SPEED_AMBER) drawArc(amber, deg(SPEED_AMBER), deg(minOf(shown, SPEED_RED)) - deg(SPEED_AMBER), false, tl, sz, style = Stroke(w, cap = StrokeCap.Butt))
+                if (shown > SPEED_RED) drawArc(red, deg(SPEED_RED), deg(shown) - deg(SPEED_RED), false, tl, sz, style = Stroke(w, cap = StrokeCap.Butt))
+            }
             val steps = (max / 10f).toInt()
             for (i in 0..steps) {
                 val a = Math.toRadians(150.0 + 240.0 * i / steps).toFloat()
                 val major = i % 2 == 0
                 val r1 = r * (if (major) 0.68f else 0.72f); val r2 = r * 0.76f
-                drawLine(if (i * 10f <= shown) accent else if (major) ink.copy(alpha = 0.6f) else dim,
+                drawLine(if (i * 10f <= shown) tickColor(i * 10f) else if (major) ink.copy(alpha = 0.6f) else dim,
                     Offset(c.x + cos(a) * r1, c.y + sin(a) * r1), Offset(c.x + cos(a) * r2, c.y + sin(a) * r2), (if (major) 2.dp else 1.dp).toPx(), StrokeCap.Round)
                 if (major && i % 4 == 0) {
                     val l = text.measure("${i * 10}", TextStyle(fontSize = (r / 10f).toSp(), color = Gp5Palette.Text2, fontFamily = Gp5Num))
@@ -320,9 +349,9 @@ fun SpeedGauge(speedKmh: Float, hasSpeed: Boolean, unit: String, modifier: Modif
             Text(
                 if (hasSpeed) "${speedKmh.toInt().coerceAtLeast(0)}" else "—",
                 style = Gp5Type.Hero.copy(fontSize = (size.value / 3f).sp, lineHeight = (size.value / 3f).sp, fontWeight = FontWeight.Bold),
-                color = if (hasSpeed) ink else dim,
+                color = if (hasSpeed) zone else dim,
             )
-            Text(unit, style = Gp5Type.Label.copy(fontSize = 15.sp))
+            Text(unit, style = Gp5Type.Label.copy(fontSize = (size.value / 17f).sp))
         }
     }
 }

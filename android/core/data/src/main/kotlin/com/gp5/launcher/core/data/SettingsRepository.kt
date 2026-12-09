@@ -11,13 +11,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.gp5.launcher.core.model.CarRenderer
 import com.gp5.launcher.core.model.LauncherSettings
 import com.gp5.launcher.core.model.NavApp
 import com.gp5.launcher.core.model.EconomyUnit
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
-import com.gp5.launcher.core.model.RailSide
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -48,10 +46,8 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
 
     private object Keys {
         val Accent = longPreferencesKey("accent")
-        val Rail = stringPreferencesKey("rail")
         val Gold = booleanPreferencesKey("gold")
         val Calm = booleanPreferencesKey("calm")
-        val CarRenderer = stringPreferencesKey("carRenderer")
         val Theme = stringPreferencesKey("theme")
         val Visualizer = stringPreferencesKey("visualizer")
         val VisualizerLive = booleanPreferencesKey("visualizerLive")
@@ -78,10 +74,8 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
     val settings: Flow<LauncherSettings> = store.data.map { p ->
         LauncherSettings(
             accentArgb = p[Keys.Accent] ?: LauncherSettings.ACCENT_RS_RED,
-            railSide = if (p[Keys.Rail] == "right") RailSide.Right else RailSide.Left,
             goldTrim = p[Keys.Gold] ?: true,
             calmMotion = p[Keys.Calm] ?: false,
-            carRenderer = CarRenderer.entries.firstOrNull { it.name == p[Keys.CarRenderer] } ?: CarRenderer.Auto,
             theme = com.gp5.launcher.core.model.ThemeMode.entries.firstOrNull { it.name == p[Keys.Theme] } ?: com.gp5.launcher.core.model.ThemeMode.Auto,
             visualizer = com.gp5.launcher.core.model.VisualizerStyle.entries.firstOrNull { it.name == p[Keys.Visualizer] } ?: com.gp5.launcher.core.model.VisualizerStyle.Bars,
             visualizerLive = p[Keys.VisualizerLive] ?: false,
@@ -109,9 +103,6 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
     suspend fun setAccent(argb: Long) {
         store.edit { it[Keys.Accent] = argb }
     }
-    suspend fun setRailSide(side: RailSide) {
-        store.edit { it[Keys.Rail] = if (side == RailSide.Right) "right" else "left" }
-    }
     suspend fun setGoldTrim(on: Boolean) {
         store.edit { it[Keys.Gold] = on }
     }
@@ -126,9 +117,6 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
     }
     suspend fun setTheme(t: com.gp5.launcher.core.model.ThemeMode) {
         store.edit { it[Keys.Theme] = t.name }
-    }
-    suspend fun setCarRenderer(r: CarRenderer) {
-        store.edit { it[Keys.CarRenderer] = r.name }
     }
     suspend fun setObdEnabled(on: Boolean) {
         store.edit { it[Keys.ObdEnabled] = on }

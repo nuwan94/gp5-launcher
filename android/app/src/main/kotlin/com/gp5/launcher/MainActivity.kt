@@ -101,15 +101,13 @@ class MainActivity : ComponentActivity() {
     private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     @Inject lateinit var gps: GpsSpeed
-    @Inject lateinit var link: com.gp5.launcher.media.PhoneLink
 
-    /** Location powers the GPS speedometer, compass and weather; Bluetooth the phone link. Asked once. */
-    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { gps.start(); link.start() }
+    /** Location powers the GPS speedometer, compass and weather. Asked once. */
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { gps.start() }
 
     override fun onResume() {
         super.onResume()
         gps.start()   // picks up a permission granted in system settings
-        link.start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -125,10 +123,8 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         setContent { LauncherRoot(homePresses) }
-        if ((!gps.allowed() || !link.allowed()) && savedInstanceState == null) {
-            val ask = mutableListOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
-            if (android.os.Build.VERSION.SDK_INT >= 31) ask += android.Manifest.permission.BLUETOOTH_CONNECT
-            askLocation.launch(ask.toTypedArray())
+        if (!gps.allowed() && savedInstanceState == null) {
+            askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
 }
@@ -141,12 +137,10 @@ class LauncherViewModel @Inject constructor(
     private val sound: WelcomeSound,
     gps: GpsSpeed,
     weather: com.gp5.launcher.core.data.WeatherRepository,
-    link: com.gp5.launcher.media.PhoneLink,
     private val store: SettingsRepository,
 ) : ViewModel() {
     val place = gps.place
     val weather = weather.weather
-    val phone = link.phone
     init {
         viewModelScope.launch { gps.place.collect { p -> if (p != null) weather.update(p.lat, p.lon) } }
     }
@@ -218,11 +212,9 @@ fun LauncherRoot(homePresses: SharedFlow<Unit>, vm: LauncherViewModel = hiltView
       Box(Modifier.fillMaxSize()) {
         val context = androidx.compose.ui.platform.LocalContext.current
         val weather by vm.weather.collectAsStateWithLifecycle()
-        val phone by vm.phone.collectAsStateWithLifecycle()
         Column(Modifier.fillMaxSize().background(Gp5Palette.Bg).padding(start = Gp5Dimens.Gutter, end = Gp5Dimens.Gutter, bottom = Gp5Dimens.Gutter)) {
             val w = weather
             TopBar(
-                onHome = { dest = Destination.Home },
                 onSearch = { dest = Destination.Apps },
                 onTheme = { vm.cycleTheme() },
                 weather = if (w == null) null else ({
@@ -230,7 +222,7 @@ fun LauncherRoot(homePresses: SharedFlow<Unit>, vm: LauncherViewModel = hiltView
                     Text("${kotlin.math.round(w.tempC).toInt()}°", style = Gp5Type.Label.copy(color = Gp5Palette.Text, fontSize = 20.sp), modifier = Modifier.padding(start = 6.dp))
                 }),
                 chips = {
-                    StatusChips(obd = car.connected, gps = car.speedSource == com.gp5.launcher.core.model.SpeedSource.Gps, phone = phone)
+                    StatusChips(obd = car.connected, gps = car.speedSource == com.gp5.launcher.core.model.SpeedSource.Gps)
                 },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) { Screens(dest) { dest = it } }
@@ -285,14 +277,10 @@ private fun Screens(dest: Destination, go: (Destination) -> Unit) {
 }
 
 @Composable
-private fun StatusChips(obd: Boolean, gps: Boolean, phone: String?) {
+private fun StatusChips(obd: Boolean, gps: Boolean) {
     val accent = com.gp5.launcher.core.design.LocalGp5Look.current.accent
     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text("OBD", style = Gp5Type.Caption.copy(fontSize = 14.sp, color = if (obd) accent else Gp5Palette.Text3))
         if (gps) Text("GPS", style = Gp5Type.Caption.copy(fontSize = 14.sp, color = accent))
-        if (phone != null) androidx.compose.material3.Icon(
-            androidx.compose.ui.res.painterResource(DesignR.drawable.ic_bluetooth), "Phone link: $phone",
-            tint = accent, modifier = Modifier.size(18.dp),
-        )
     }
 }

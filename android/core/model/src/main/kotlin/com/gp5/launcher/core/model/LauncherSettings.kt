@@ -1,10 +1,5 @@
 package com.gp5.launcher.core.model
 
-enum class RailSide { Left, Right }
-
-/** Home car stage: live Filament 3D, the Blender turntable, or pick by GPU (Auto). */
-enum class CarRenderer { Auto, Live, Turntable }
-
 /** Auto: day theme until the headlights come on (or by the clock without a light signal). */
 enum class ThemeMode { Auto, Day, Night }
 
@@ -26,10 +21,8 @@ enum class VisualizerStyle(val label: String) { Off("Off"), Bars("Bars"), Wave("
 /** User settings that shape the whole UI (Settings > Display). Persisted in DataStore. */
 data class LauncherSettings(
     val accentArgb: Long = ACCENT_RS_RED,
-    val railSide: RailSide = RailSide.Left,
     val goldTrim: Boolean = true,
     val calmMotion: Boolean = false,
-    val carRenderer: CarRenderer = CarRenderer.Auto,
     val theme: ThemeMode = ThemeMode.Auto,
     /** Equalizer style, and whether it follows the sound playing (needs the microphone permission). */
     val visualizer: VisualizerStyle = VisualizerStyle.Bars,

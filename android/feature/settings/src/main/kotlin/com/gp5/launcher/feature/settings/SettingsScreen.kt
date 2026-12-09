@@ -43,8 +43,6 @@ import com.gp5.launcher.core.design.Gp5Palette
 import com.gp5.launcher.core.design.Gp5Type
 import com.gp5.launcher.core.design.LocalGp5Look
 import com.gp5.launcher.core.model.LauncherSettings
-import com.gp5.launcher.core.model.RailSide
-import com.gp5.launcher.core.model.CarRenderer
 import com.gp5.launcher.car3d.LiveHealth
 import com.gp5.launcher.core.model.ObdLink
 import com.gp5.launcher.core.model.VehicleState
@@ -91,14 +89,11 @@ class SettingsViewModel @Inject constructor(
     fun obdAddress(a: String) = viewModelScope.launch { repo.setObdAddress(a) }
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LauncherSettings())
     fun accent(argb: Long) = viewModelScope.launch { repo.setAccent(argb) }
-    fun rail(side: RailSide) = viewModelScope.launch { repo.setRailSide(side) }
     fun gold(on: Boolean) = viewModelScope.launch { repo.setGoldTrim(on) }
     fun calm(on: Boolean) = viewModelScope.launch { repo.setCalmMotion(on) }
     fun visualizer(v: com.gp5.launcher.core.model.VisualizerStyle) = viewModelScope.launch { repo.setVisualizer(v) }
     fun visualizerLive(on: Boolean) = viewModelScope.launch { repo.setVisualizerLive(on) }
-    fun carRenderer(r: CarRenderer) = viewModelScope.launch { repo.setCarRenderer(r) }
     fun theme(t: com.gp5.launcher.core.model.ThemeMode) = viewModelScope.launch { repo.setTheme(t) }
-    val activeRenderer = LiveHealth.active
     fun navApp(a: NavApp) = viewModelScope.launch { repo.setNavApp(a) }
     fun homePlace(p: String) = viewModelScope.launch { repo.setHomePlace(p) }
     fun workPlace(p: String) = viewModelScope.launch { repo.setWorkPlace(p) }
@@ -193,7 +188,7 @@ private enum class Page(val title: String, val sub: String, val icon: Int) {
     Display("Display", "Colour, layout, motion and headlights", DesignR.drawable.ic_palette),
     Units("Units", "How economy is shown", DesignR.drawable.ic_ruler),
     Navigation("Navigation", "One-tap Home and Work routes", DesignR.drawable.ic_map),
-    HomeCar("Home & car", "The 3D car and now playing", DesignR.drawable.ic_car),
+    HomeCar("Music", "Now playing and the equalizer", DesignR.drawable.ic_music),
     Trips("Trips & fuel", "Odometer, trip rules, oil reminder", DesignR.drawable.ic_rail_trips),
     Data("Data & backup", "Back up, restore or reset the launcher", DesignR.drawable.ic_database),
     About("About", "Version, head unit and licences", DesignR.drawable.ic_info),
@@ -273,7 +268,7 @@ private fun summary(p: Page, s: LauncherSettings, car: VehicleState, mediaAccess
     Page.Units -> "km/h · °C · ${s.economyUnit.label}" to null
     Page.Navigation -> (listOfNotNull(s.homePlace.takeIf { it.isNotBlank() }?.let { "Home" }, s.workPlace.takeIf { it.isNotBlank() }?.let { "Work" })
         .joinToString(" + ").ifEmpty { "No places set" } + " · " + when (s.navApp) { NavApp.Auto -> "Auto"; NavApp.GoogleMaps -> "Maps"; NavApp.Waze -> "Waze" }) to null
-    Page.HomeCar -> "${when (s.carRenderer) { CarRenderer.Auto -> "Auto 3D"; CarRenderer.Live -> "Live 3D"; CarRenderer.Turntable -> "Turntable" }} · ${if (mediaAccess) "music on" else "music needs access"}" to null
+    Page.HomeCar -> "${if (mediaAccess) "Music on" else "Music needs access"} · equalizer ${s.visualizer.label.lowercase()}" to null
     Page.Trips -> (if (s.odometerKm > 0) "%,.0f km".format(java.util.Locale.UK, s.odometerKm) else "Odometer not set") + " · ends after ${s.tripEndMinutes} min" to null
     Page.Data -> "Settings JSON · reset" to null
     Page.About -> "Version $version" to null
@@ -347,7 +342,7 @@ private fun ObdPage(vm: SettingsViewModel, s: LauncherSettings, car: VehicleStat
 private fun DisplayPage(vm: SettingsViewModel, s: LauncherSettings) {
     Spacer(Modifier.height(8.dp))
     Group {
-        SettingRow("Theme", "Auto: light by day, dark once the headlights are on (after 6 pm without a light signal)") {
+        SettingRow("Theme", "Auto: light by day, dark from sunset to sunrise") {
             Segmented(listOf("Auto", "Day", "Night"), s.theme.ordinal) { vm.theme(com.gp5.launcher.core.model.ThemeMode.entries[it]) }
         }
         SettingRow("Accent colour", "Rail, gauges, buttons and highlights") {
@@ -366,25 +361,6 @@ private fun DisplayPage(vm: SettingsViewModel, s: LauncherSettings) {
         }
         SettingRow("Calm motion", "Stop ambient animation even when parked") {
             Toggle(s.calmMotion) { vm.calm(it) }
-        }
-    }
-    Section("Equalizer", "Moves behind now playing in the dock; long press the song to change the style")
-    Group {
-        SettingRow("Style", "Bars, a wave, bars from the middle, or a grid of dots") {
-            Segmented(com.gp5.launcher.core.model.VisualizerStyle.entries.map { it.label }, s.visualizer.ordinal) {
-                vm.visualizer(com.gp5.launcher.core.model.VisualizerStyle.entries[it])
-            }
-        }
-        val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-            vm.visualizerLive(granted)
-        }
-        val context = androidx.compose.ui.platform.LocalContext.current
-        SettingRow("Follow the music", "Move with the sound itself. Asks for the microphone permission, which Android needs to read the sound playing; nothing is recorded. Off, or for apps that hide their sound, it moves to a beat") {
-            Toggle(s.visualizerLive) { on ->
-                if (!on) vm.visualizerLive(false)
-                else if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) vm.visualizerLive(true)
-                else ask.launch(android.Manifest.permission.RECORD_AUDIO)
-            }
         }
     }
     Section("Welcome", "A greeting when the car starts")
@@ -489,14 +465,7 @@ private fun NavigationPage(vm: SettingsViewModel, s: LauncherSettings) {
 
 @Composable
 private fun HomeCarPage(vm: SettingsViewModel, s: LauncherSettings) {
-    Section("Car", "The 3D car on Home")
-    val active by vm.activeRenderer.collectAsStateWithLifecycle()
-    Group {
-        SettingRow("3D view", if (active.isEmpty()) "Auto picks live 3D when the unit has OpenGL ES 3" else "Showing: $active") {
-            Segmented(listOf("Auto", "Live 3D", "Turntable"), s.carRenderer.ordinal) { vm.carRenderer(CarRenderer.entries[it]) }
-        }
-    }
-    Section("Now playing", "Music apps and phone music over Bluetooth on the Home card")
+    Section("Now playing", "Music apps and phone music over Bluetooth in the dock")
     val np by vm.nowPlaying.collectAsStateWithLifecycle()
     val sources by vm.mediaSources.collectAsStateWithLifecycle()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshMedia() }
@@ -513,6 +482,25 @@ private fun HomeCarPage(vm: SettingsViewModel, s: LauncherSettings) {
                 "Seen now",
                 if (sources.isEmpty()) "Nothing yet. Play music on the phone over Bluetooth or open a music app" else sources.joinToString("  ·  "),
             ) {}
+        }
+    }
+    Section("Equalizer", "Under the speedometer on Home; long press it to change the style")
+    Group {
+        SettingRow("Style", "Bars, a wave, bars from the middle, or a grid of dots") {
+            Segmented(com.gp5.launcher.core.model.VisualizerStyle.entries.map { it.label }, s.visualizer.ordinal) {
+                vm.visualizer(com.gp5.launcher.core.model.VisualizerStyle.entries[it])
+            }
+        }
+        val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            vm.visualizerLive(granted)
+        }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        SettingRow("Follow the music", "Move with the sound itself. Asks for the microphone permission, which Android needs to read the sound playing; nothing is recorded. Off, or for apps that hide their sound, it moves to a beat") {
+            Toggle(s.visualizerLive) { on ->
+                if (!on) vm.visualizerLive(false)
+                else if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) vm.visualizerLive(true)
+                else ask.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
         }
     }
 }

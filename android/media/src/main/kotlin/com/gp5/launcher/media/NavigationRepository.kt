@@ -20,11 +20,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The current turn-by-turn step, for the Home turn card. Two sources:
- * - the phone, through the GP5 Link companion app over Bluetooth ([PhoneLink]): Google Maps or Waze
- *   running on the phone. Preferred whenever the phone is sending.
- * - a navigation app on the head unit itself, read from its ongoing notification (title = distance,
- *   text = instruction, large icon = maneuver arrow), with the notification access Home already has.
+ * The current turn-by-turn step, for the Home turn card: a navigation app on the head unit, read from
+ * its ongoing notification (title = distance, text = instruction, large icon = maneuver arrow), with
+ * the notification access Home already has.
  */
 @Singleton
 class NavigationRepository @Inject constructor(@ApplicationContext private val context: Context) {
@@ -34,16 +32,10 @@ class NavigationRepository @Inject constructor(@ApplicationContext private val c
 
     private var local: NavStep? = null
     private var localKey: String? = null
-    private var phone: NavStep? = null
 
     init {
         MediaListenerService.nav = this
-        main.postDelayed(object : Runnable {
-            override fun run() { publish(); main.postDelayed(this, 10_000) }   // drops a phone step that went silent
-        }, 10_000)
     }
-
-    // ------------------------------------------------------------------ head unit notifications
 
     internal fun onPosted(sbn: StatusBarNotification) {
         if (sbn.packageName !in NAV_APPS) return
@@ -56,7 +48,7 @@ class NavigationRepository @Inject constructor(@ApplicationContext private val c
         if (!navigating) return
         local = NavStep(
             distance = title, instruction = text, eta = sub,
-            iconPng = largeIcon(x)?.let(::png), source = appName(sbn.packageName), fromPhone = false,
+            iconPng = largeIcon(x)?.let(::png), source = appName(sbn.packageName),
             atElapsed = SystemClock.elapsedRealtime(),
         )
         localKey = sbn.key
@@ -69,17 +61,8 @@ class NavigationRepository @Inject constructor(@ApplicationContext private val c
         main.post { publish() }
     }
 
-    // ------------------------------------------------------------------ phone
-
-    internal fun onPhone(step: NavStep?) {
-        phone = step
-        main.post { publish() }
-    }
-
     private fun publish() {
-        val p = phone?.takeIf { SystemClock.elapsedRealtime() - it.atElapsed < PHONE_STALE_MS }
-        if (p == null && phone != null) phone = null
-        _step.value = p ?: local
+        _step.value = local
     }
 
     @Suppress("DEPRECATION")
@@ -98,7 +81,6 @@ class NavigationRepository @Inject constructor(@ApplicationContext private val c
 
     companion object {
         val NAV_APPS = setOf("com.google.android.apps.maps", "com.waze", "net.osmand", "net.osmand.plus", "com.here.app.maps", "com.sygic.aura", "app.organicmaps")
-        private const val PHONE_STALE_MS = 90_000L
         @Suppress("unused") private const val TAG = "Gp5Nav"
         internal fun log(msg: String) = Log.i(TAG, msg)
     }

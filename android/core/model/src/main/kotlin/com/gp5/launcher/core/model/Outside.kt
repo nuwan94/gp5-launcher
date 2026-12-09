@@ -49,7 +49,6 @@ data class NavStep(
     val iconPng: ByteArray?,
     /** "Phone · Google Maps", "Waze" */
     val source: String,
-    val fromPhone: Boolean,
     val atElapsed: Long,
 ) {
     override fun equals(other: Any?): Boolean = other is NavStep && other.distance == distance && other.instruction == instruction &&

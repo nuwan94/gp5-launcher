@@ -49,12 +49,6 @@ class WeatherRepository @Inject constructor(@ApplicationContext private val cont
         if (!fetchedLat.isNaN() && (abs(lat - fetchedLat) > 0.09 || abs(lon - fetchedLon) > 0.09)) scope.launch { fetch() }
     }
 
-    /** Where the forecast should be for (the car's last fix, else Colombo). */
-    fun position(): Pair<Double, Double> = lat to lon
-
-    /** True when the forecast is missing or due a refresh: the phone link then asks the phone. */
-    fun due(): Boolean = fetchedAt == 0L || SystemClock.elapsedRealtime() - fetchedAt > K.REFRESH_MS
-
     fun start() {
         if (started) return
         started = true
@@ -83,16 +77,6 @@ class WeatherRepository @Inject constructor(@ApplicationContext private val cont
         } catch (e: Exception) {
             Log.i(K.TAG, "weather: ${e.javaClass.simpleName} ${e.message}")
         }
-    }
-
-    /**
-     * A forecast relayed by the phone (GP5 Link fetches the same Open-Meteo query over the phone's
-     * data), used when the head unit itself has no internet (it is on the OBD adapter's Wi-Fi).
-     */
-    fun fromPhone(body: String, place: String?) {
-        runCatching { parse(body, place ?: _weather.value?.place) }
-            .onSuccess { _weather.value = it; fetchedAt = SystemClock.elapsedRealtime(); fetchedLat = lat; fetchedLon = lon }
-            .onFailure { Log.i(K.TAG, "phone weather: ${it.message}") }
     }
 
     private fun parse(body: String, place: String?): Weather {
@@ -129,7 +113,7 @@ class WeatherRepository @Inject constructor(@ApplicationContext private val cont
     }
 
     companion object {
-        /** The Open-Meteo query, shared with the phone app so both parse the same answer. */
+        /** The Open-Meteo query. */
         fun query(lat: Double, lon: Double): String =
             "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f".format(Locale.US, lat, lon) +
                 "&current=temperature_2m,weather_code,is_day" +
